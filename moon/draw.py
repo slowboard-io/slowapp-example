@@ -8,7 +8,7 @@ from PIL import ImageDraw
 import slowapp_kit as kit
 from slowapp_kit import BLACK, RED, WHITE, YELLOW
 
-from . import phase
+from . import phase, sky
 
 
 def disc(d, cx, cy, r, t, south=False, lit=YELLOW, dark=BLACK, rim=BLACK, rim_w=2):
@@ -69,11 +69,35 @@ def week(ctx, surface, south):
     return img
 
 
-def full(ctx, surface, south):
+def clock(when):
+    """A time to the nearest minute, or a dash for one that doesn't happen."""
+    from datetime import timedelta
+    return f"{when + timedelta(seconds=30):%H:%M}" if when else "–"
+
+
+def rises(t, place, body):
+    """"Moonrise 03:49 · moonset 17:25" for t's day at `place` (lat, lon), in the order they happen;
+    near the poles, where neither does, "Sun up all day" or "Sun down all day"."""
+    times = sky.rise_set(t, *place, body)
+    if times == (None, None):
+        return f"{body.capitalize()} {'up' if sky.is_up(t, *place, body) else 'down'} all day"
+    events = sorted(zip(times, ("rise", "set")), key=lambda e: (e[0] is None, e[0] or t))
+    return " · ".join(f"{body}{word} {clock(when)}" for when, word in events).capitalize()
+
+
+def fit(d, xy, text, name, size, fill, width):
+    """One line, in the largest size up to `size` that fits `width`."""
+    while size > 12 and d.textlength(text, font=kit.font(name, size)) > width:
+        size -= 1
+    d.text(xy, text, font=kit.font(name, size), fill=fill, anchor="lt")
+
+
+def full(ctx, surface, south, place=None):
     """The whole screen in greys for a thin battery board standing tall (the Slowboard 470 at
     540x960): the phase and how lit at the top, the moon large on a night panel, the next full and
-    new moons, the week below them, and when it was drawn, so a device that holds it for hours
-    still says how old it is."""
+    new moons, the sign it is in and how far off, when it and the sun rise and set at `place`
+    ((lat, lon); left out when the owner hasn't said where), the week below them, and when it was
+    drawn, so a device that holds it for hours still says how old it is."""
     from datetime import timedelta
     from slowapp_kit import grey, snap_g16
     t = ctx.for_
@@ -83,17 +107,19 @@ def full(ctx, surface, south):
     s, x, right = b.s, b.left, b.right
 
     def line(xy, text, name, size, fill, width):
-        while size > 12 and d.textlength(text, font=kit.font(name, size)) > width:
-            size -= 1
-        d.text(xy, text, font=kit.font(name, size), fill=fill, anchor="lt")
+        fit(d, xy, text, name, size, fill, width)
+
+    facts = [f"Moon in {sky.moon_sign(t)[0]} · {round(sky.distance(t), -2):,.0f} km"]
+    if place:
+        facts += [rises(t, place, "moon"), rises(t, place, "sun")]
 
     # The head: the phase, and how lit.
     line((x, b.head_top), phase.name(t), "DejaVuSans-Bold.ttf", int(40 * s), grey(0), b.head_right - x)
     line((x, b.head_top + int(56 * s)), f"{phase.illumination(t) * 100:.0f}% lit · day {phase.age(t):.1f}",
          "DejaVuSans.ttf", int(24 * s), grey(4), b.head_right - x)
 
-    # The night panel, the moon in it.
-    top, bottom = b.top, b.top + int(410 * s)
+    # The night panel, the moon in it; each line of facts below takes its height from the panel.
+    top, bottom = b.top, b.top + int((424 - 34 * len(facts)) * s)
     d.rounded_rectangle((x - int(12 * s), top, right + int(12 * s) if not b.board else right, bottom),
                         radius=int(16 * s), fill=grey(1))
     r = int((bottom - top) * 0.42)
@@ -107,9 +133,13 @@ def full(ctx, surface, south):
         line((x, bottom + int((30 + 40 * i) * s)), f"{label} moon {when:%a %-d %b} · {days} d", "DejaVuSans.ttf",
              int(26 * s), grey(0), right - x)
 
+    # The sky: the moon's sign and distance, and the day's risings and settings.
+    for i, text in enumerate(facts):
+        line((x, bottom + int((118 + 32 * i) * s)), text, "DejaVuSans.ttf", int(22 * s), grey(4), right - x)
+
     # The week ahead: seven small moons.
     small = kit.font("DejaVuSans.ttf", int(20 * s))
-    y = bottom + int(150 * s)
+    y = bottom + int((144 + 32 * len(facts)) * s)
     d.line((x, y - int(18 * s), right, y - int(18 * s)), fill=grey(10), width=max(1, int(2 * s)))
     cw = (right - x) / 7
     rr = int(min(cw * 0.38, 26 * s))
@@ -149,7 +179,7 @@ class Box:
 
 
 # The full feed's cards in order, as the key hints name them (__main__ writes them in this order).
-FULL_DECK = ("Now", "Phases", "Month", "Year")
+FULL_DECK = ("Now", "Phases", "Month", "Year", "Sky")
 # The Slowboard 470's keys down its right edge: K1 (■) steps back, K2 (●) forward.
 KEY1_Y, KEY2_Y = 200, 310
 
@@ -252,17 +282,17 @@ def month(ctx, surface, south):
     cw, rh = (x1 - x0) / 7, (b.bottom - y0) / 4
     r = int(cw * 0.36)
     label, note = kit.font("DejaVuSans.ttf", int(17 * s)), kit.font("DejaVuSans-Bold.ttf", int(15 * s))
-    full_at, new_at = phase.next_phase(t, 0.5), phase.next_phase(t, 0.0)
     marks = {}
-    for when, word in ((full_at, "FULL"), (new_at, "NEW"), (full_at + timedelta(days=phase.SYNODIC_DAYS), "FULL"),
-                       (new_at + timedelta(days=phase.SYNODIC_DAYS), "NEW")):
-        marks.setdefault(when.date(), word)
+    for f, word in ((0.5, "FULL"), (0.0, "NEW")):
+        for when in phase.ahead(t, f, 2):
+            marks.setdefault(when.date(), word)
     for i in range(28):
         ti = t + timedelta(days=i)
         cx, top = int(x0 + cw * (i % 7) + cw / 2), int(y0 + rh * (i // 7))
         cy = top + r + int(30 * s)
-        if i == 0:   # today, boxed
-            d.rounded_rectangle((int(cx - cw / 2) + 2, top + int(4 * s), int(cx + cw / 2) - 2, cy + r + int(40 * s)),
+        if i == 0:   # today, boxed (round its FULL or NEW too)
+            d.rounded_rectangle((int(cx - cw / 2) + 2, top + int(4 * s), int(cx + cw / 2) - 2,
+                                 cy + r + int((60 if ti.date() in marks else 40) * s)),
                                 radius=int(10 * s), outline=grey(4), width=max(2, int(2 * s)))
         d.text((cx, top + int(10 * s)), f"{ti:%a}", font=label, fill=grey(5), anchor="mt")
         disc(d, cx, cy, r, ti, south, lit=grey(15), dark=grey(3), rim=grey(3))
@@ -273,25 +303,74 @@ def month(ctx, surface, south):
 
 
 def year(ctx, surface, south):
-    """The full and new moons of the next twelve months, as a table."""
+    """The full and new moons of the next twelve months, as a table; under each, what it brings: the
+    full moon's old name, a supermoon or micromoon, an eclipse (somewhere on earth)."""
     from datetime import timedelta
     from slowapp_kit import grey, snap_g16
     t = ctx.for_
     img, d, b = _g16_page(ctx, surface, "Full and new moons ahead")
     s = b.s
     row, head = kit.font("DejaVuSans.ttf", int(22 * s)), kit.font("DejaVuSans-Bold.ttf", int(20 * s))
-    full_at, new_at = phase.next_phase(t, 0.5), phase.next_phase(t, 0.0)
-    month = timedelta(days=phase.SYNODIC_DAYS)
-    x, xn = b.left, b.left + int(256 * s)
+    x, xn = b.left, b.left + int(262 * s)
     d.text((x + int(44 * s), b.top), "Full moon", font=head, fill=grey(0), anchor="lt")
     d.text((xn, b.top), "New moon", font=head, fill=grey(0), anchor="lt")
-    first = b.top + int(48 * s)
+    first = b.top + int(42 * s)
     rh, rr = (b.bottom - first) // 12, int(14 * s)
-    for k in range(12):
-        f, n = full_at + month * k, new_at + month * k
+    before = None
+    for k, (f, n) in enumerate(zip(phase.ahead(t, 0.5, 12), phase.ahead(t, 0.0, 12))):
         y = first + k * rh
         disc(d, x + int(16 * s), y + int(13 * s), rr, f + timedelta(minutes=1), south, lit=grey(15), dark=grey(3),
              rim=grey(3), rim_w=1)
         d.text((x + int(44 * s), y), f"{f:%a %-d %b %y}", font=row, fill=grey(0), anchor="lt")
-        d.text((xn, y), f"{n:%a %-d %b %y}", font=row, fill=grey(4), anchor="lt")
+        fit(d, (xn, y), f"{n:%a %-d %b %y}", "DejaVuSans.ttf", int(22 * s), grey(4), b.right - xn)
+        notes = [phase.moon_name(f, before), phase.size(f), phase.eclipse(f, True) and "eclipse"]
+        fit(d, (x + int(44 * s), y + int(26 * s)), " · ".join(w for w in notes if w), "DejaVuSansCondensed.ttf",
+            int(17 * s), grey(5), xn - x - int(54 * s))
+        if phase.eclipse(n, False):
+            fit(d, (xn, y + int(26 * s)), "solar eclipse", "DejaVuSansCondensed.ttf", int(17 * s), grey(5),
+                b.right - xn)
+        before = f
+    return snap_g16(img)
+
+
+def sky_card(ctx, surface, south):
+    """The rest of the sky, as a table: the moon's sign and its nearest and farthest, the next
+    eclipses (for the earth as a whole: it doesn't say they can be seen from here), and the sign the
+    sun and each naked-eye planet is in, with Mercury's next turn."""
+    from slowapp_kit import grey, snap_g16
+    t = ctx.for_
+    img, d, b = _g16_page(ctx, surface, "The sky")
+    s = b.s
+    x, xv = b.left, b.left + int(112 * s)
+    day = lambda when: f"{when:%a %-d %b}"                                                         # noqa: E731
+    far = lambda when: day(when) if when.year == t.year else f"{when:%a %-d %b %Y}"   # an eclipse can be a year off  # noqa: E731
+    km = lambda v: f"{round(v, -2):,.0f} km"                                                       # noqa: E731
+    in_, until = sky.moon_sign(t)
+    (peri, peri_km), (apo, apo_km) = sky.apsis(t, True), sky.apsis(t, False)
+    retro, turns = sky.retrograde("Mercury", t)
+    planets = [("Sun", sky.sign(sky.sun(sky.centuries(t))), None)]
+    for name in sky.PLANETS:
+        back = retro if name == "Mercury" else sky.retrograde(name, t)[0]
+        planets.append((name, sky.sign(sky.planet(name, t)) + (" · retrograde" if back else ""),
+                        (f"until {day(turns)}" if retro else f"turns retrograde {day(turns)}") if name == "Mercury" else None))
+    sections = [
+        ("The moon", [("Sign", f"{in_} until {until:%a %-d %b %H:%M}", None), ("Distance", km(sky.distance(t)), None),
+                      ("Nearest", f"{day(peri)} · {km(peri_km)}", None), ("Farthest", f"{day(apo)} · {km(apo_km)}", None)]),
+        ("Eclipses", [(word, f"{far(when)} · {kind}" if when else "–", None) for word, (when, kind) in
+                      (("Lunar", phase.next_eclipse(t, True)), ("Solar", phase.next_eclipse(t, False)))]),
+        ("Signs", planets),
+    ]
+    head = kit.font("DejaVuSans-Bold.ttf", int(20 * s))
+    y = b.top
+    for title, rows in sections:
+        d.text((x, y), title, font=head, fill=grey(0), anchor="lt")
+        y += int(42 * s)
+        for label, value, note in rows:
+            fit(d, (x, y), label, "DejaVuSans.ttf", int(22 * s), grey(5), xv - x)
+            fit(d, (xv, y), value, "DejaVuSans.ttf", int(22 * s), grey(0), b.right - xv)
+            y += int(38 * s)
+            if note:
+                fit(d, (xv, y - int(9 * s)), note, "DejaVuSansCondensed.ttf", int(17 * s), grey(5), b.right - xv)
+                y += int(20 * s)
+        y += int(20 * s)
     return snap_g16(img)

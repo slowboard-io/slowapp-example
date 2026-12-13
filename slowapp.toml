@@ -12,13 +12,17 @@ timeout_s = 30
 network = "none"
 # The catalog page's words (slowboard.io and a hub's Apps pages). Add `license` (an SPDX
 # expression) once the repo has one; until then validate warns that the page shows a blank.
-blurb = "The moon's phase, and when the next full and new moons are."
-about = "Today's moon as it looks from your hemisphere, how much of it is lit, and the dates of the next full and new moons, with the week ahead on a second card."
+blurb = "The moon's phase and sign, the next full and new moons, eclipses, and the planets' signs."
+about = "Today's moon as it looks from your hemisphere, how much of it is lit, and the dates of the next full and new moons, with the week ahead on a second card. On a Slowboard 470 it is a deck of five: the moon with its sign, its distance and (once you say where you are) the day's moonrise, moonset, sunrise and sunset; the next four phases; the next four weeks; a year of full and new moons with their old names, supermoons and eclipses; and the sky: perigee and apogee, the next lunar and solar eclipses anywhere on earth, the sign the sun and each naked-eye planet is in, and Mercury's next retrograde. All of it is worked out from the time, with no network."
 ink = "yellow"
 repo = "https://github.com/mike-anderson/slowapp-example"
 
 [settings]
 south = { type = "boolean", default = false, label = "Southern hemisphere (the lit side flips)" }
+# Where you are, for the rising and setting times on the full screen. Optional with no default: left
+# empty (either of them), those lines are left out rather than guessed.
+lat = { type = "number", optional = true, min = -90, max = 90, label = "Latitude", help = "Degrees, north positive (49.28). With the longitude, adds moonrise, moonset, sunrise and sunset." }
+lon = { type = "number", optional = true, min = -180, max = 180, label = "Longitude", help = "Degrees, east positive (-123.12)." }
 
 [[job]]
 name = "render"
@@ -29,7 +33,7 @@ name = "phase"
 size = "slot"
 
 # The whole screen of a 4.7" 16-grey board standing tall: the moon, the facts, the week, when it was
-# drawn; then the next four phases, the next four weeks and the year's full and new moons.
+# drawn; then the next four phases, the next four weeks, the year's full and new moons and the sky.
 [[feed]]
 name = "full"
 size = "540x960"
@@ -52,7 +56,8 @@ feeds = { phase = "456x444.k4" }
 
 [[example]]
 name = "full"
-caption = "7 Oct 2026 on a Slowboard 470: the whole 540x960 greyscale screen"
+caption = "7 Oct 2026 on a Slowboard 470 in Vancouver: the whole 540x960 greyscale screen"
 fixture = "fixtures/default"
 now = "2026-10-07T09:00:00-07:00"
+settings = { lat = 49.28, lon = -123.12 }
 feeds = { full = "540x960.g16" }
