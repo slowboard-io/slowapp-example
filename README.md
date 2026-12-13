@@ -2,7 +2,7 @@
 
 A minimal [slowapp](https://github.com/mike-anderson/slowapp-base): the moon's phase for one third of
 a Slowboard e-paper dashboard. It needs Pillow only, so it builds on the slim `slowapp-python`
-base (1.4.1, contract 4). It has no network, secrets or data: everything comes from the time, so
+base (1.5.0, contract 4). It has no network, secrets or data: everything comes from the time, so
 its fixture is an empty directory. **Use this repo as a template** for a new app.
 
 | File | What it is |
@@ -14,7 +14,7 @@ its fixture is an empty directory. **Use this repo as a template** for a new app
 | `moon/sky.py` | The arithmetic: where the sun, moon and planets are (Meeus's series and JPL's mean elements, typed in: no data files), and from that the signs, the distance, perigee and apogee, rising and setting, Mercury's stations |
 | `Dockerfile` | `FROM` the base, pinned by tag and digest |
 | `.github/dependabot.yml` | One weekly PR that bumps the base pin and the workflow ref together, with a three-day cooldown |
-| `.github/workflows/app.yml` | Calls slowapp-base's reusable workflow (`@v1.4.1`, the same release as the base): validate, test, render the examples twice, build the catalog bundle, build for armv7, and publish on a `vX.Y.Z` tag with the bundle attached |
+| `.github/workflows/app.yml` | Calls slowapp-base's reusable workflow (`@v1.5.0`, the same release as the base): validate, test, render the examples twice, build the catalog bundle, build for armv7, and publish on a `vX.Y.Z` tag with the bundle attached |
 
 ## Making your own
 
