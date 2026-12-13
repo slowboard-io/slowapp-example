@@ -10,6 +10,9 @@ from . import draw, phase
 @kit.job("render")
 def render(ctx):
     south = bool(ctx.settings.get("south"))
+    # Where the owner is, for the risings and settings; both or neither (unset: the lines are left out).
+    lat, lon = ctx.settings.get("lat"), ctx.settings.get("lon")
+    place = (float(lat), float(lon)) if lat is not None and lon is not None else None
     t = ctx.for_
     peek = f"{phase.illumination(t) * 100:.0f}% lit"
     # The board's slot (k4): the moon and the week ahead.
@@ -23,11 +26,16 @@ def render(ctx):
     # keys step through the rest (the Slowboard 470 keeps the deck and browses it offline).
     surface = ctx.feed("full")
     if surface is not None:
+        cards = [draw.full(ctx, surface, south, place), draw.phases(ctx, surface, south),
+                 draw.month(ctx, surface, south), draw.year(ctx, surface, south),
+                 draw.sky_card(ctx, surface, south)]
+        cards = [draw.key_hints(img, surface, i) for i, img in enumerate(cards)]  # where its keys go
         ctx.write_feed("full", [
-            Card("home", draw.full(ctx, surface, south), phase.name(t), peek=peek),
-            Card("phases", draw.phases(ctx, surface, south), "The next four phases"),
-            Card("month", draw.month(ctx, surface, south), "The next four weeks"),
-            Card("year", draw.year(ctx, surface, south), "Full and new moons ahead"),
+            Card("home", cards[0], phase.name(t), peek=peek),
+            Card("phases", cards[1], "The next four phases"),
+            Card("month", cards[2], "The next four weeks"),
+            Card("year", cards[3], "Full and new moons ahead"),
+            Card("sky", cards[4], "The sky: signs, distance, eclipses"),
         ], valid_from=t, valid_until=t + timedelta(hours=6))
 
 
